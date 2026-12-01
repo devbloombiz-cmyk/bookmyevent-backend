@@ -30,6 +30,11 @@ const envSchema = z
       .string()
       .optional()
       .transform((value) => value === "true"),
+    // Explicit test-only code. It is intentionally unset by default, including in production.
+    OTP_TEST_BYPASS_CODE: z
+      .string()
+      .regex(/^\d{6}$/, "OTP_TEST_BYPASS_CODE must be a 6-digit code")
+      .optional(),
     ULTRAMSG_BASE_URL: z.url().optional(),
     ULTRAMSG_INSTANCE: z.string().min(1).optional(),
     ULTRAMSG_TOKEN: z.string().min(1).optional(),
@@ -129,6 +134,7 @@ export const env = {
   FROM_EMAIL: parsedEnv.FROM_EMAIL ?? parsedEnv.SENDER_EMAIL,
   OTP_DEV_FALLBACK_ENABLED:
     parsedEnv.NODE_ENV !== "production" && Boolean(parsedEnv.OTP_DEV_FALLBACK_ENABLED),
+  OTP_TEST_BYPASS_CODE: parsedEnv.OTP_TEST_BYPASS_CODE,
   ULTRAMSG_BASE_URL: parsedEnv.ULTRAMSG_BASE_URL ?? "https://api.ultramsg.com",
   ULTRAMSG_ENABLED:
     parsedEnv.ULTRAMSG_ENABLED !== undefined ? Boolean(parsedEnv.ULTRAMSG_ENABLED) : true,

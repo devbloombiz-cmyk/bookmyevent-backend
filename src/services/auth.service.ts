@@ -396,7 +396,13 @@ async function loginByRequiredPermission(payload: {
   }
 
   return buildAuthSession(
-    user as unknown as { id: string; name: string; email?: string; mobile?: string; role: UserRole },
+    user as unknown as {
+      id: string;
+      name: string;
+      email?: string;
+      mobile?: string;
+      role: UserRole;
+    },
   );
 }
 
@@ -468,14 +474,19 @@ async function requestLoginOtp(
   const lastIssuedOtp = await otpSessionRepository.findLastIssuedByEmail(target.otpLookupKey);
 
   if (lastIssuedOtp) {
-    const secondsSinceLastIssue = Math.floor((Date.now() - lastIssuedOtp.createdAt.getTime()) / 1000);
+    const secondsSinceLastIssue = Math.floor(
+      (Date.now() - lastIssuedOtp.createdAt.getTime()) / 1000,
+    );
     if (secondsSinceLastIssue < env.OTP_REQUEST_COOLDOWN_SECONDS) {
       const waitSeconds = env.OTP_REQUEST_COOLDOWN_SECONDS - secondsSinceLastIssue;
       throw new ApiError(429, `Please wait ${waitSeconds}s before requesting a new OTP`);
     }
   }
 
-  const otpCode = generateOtpCode();
+  // A code is only predictable when an operator has explicitly configured it.
+  // This keeps normal OTP delivery unchanged unless the test switch is enabled.
+  const isTestOtp = Boolean(env.OTP_TEST_BYPASS_CODE);
+  const otpCode = env.OTP_TEST_BYPASS_CODE ?? generateOtpCode();
   const expiresAt = getOtpExpiryDate(env.OTP_EXPIRY_MINUTES);
 
   const otpSession = await otpSessionRepository.createForEmail({
@@ -484,36 +495,47 @@ async function requestLoginOtp(
     expiresAt,
   });
 
-  try {
-    const deliveryResult = await otpNotificationService.sendLoginOtp({
-      channel: target.deliveryChannel,
-      to: target.deliveryAddress,
-      otpCode,
-      expiryMinutes: env.OTP_EXPIRY_MINUTES,
-    });
-
-    logger.info(
-      {
-        event: "auth.otp.delivery.succeeded",
-        portal,
-        identifier: maskedIdentifier,
-        channel: deliveryResult.deliveryChannel,
-      },
-      "OTP delivery succeeded",
-    );
-  } catch (error) {
+  if (isTestOtp) {
     logger.warn(
       {
-        event: "auth.otp.request.failed",
+        event: "auth.otp.test_code_issued",
         portal,
         identifier: maskedIdentifier,
-        ip: auditMeta?.ip,
-        userAgent: auditMeta?.userAgent,
       },
-      "OTP request failed while sending code",
+      "Test OTP configured; notification delivery skipped",
     );
-    await otpSessionRepository.deleteById(otpSession.id);
-    throw error;
+  } else {
+    try {
+      const deliveryResult = await otpNotificationService.sendLoginOtp({
+        channel: target.deliveryChannel,
+        to: target.deliveryAddress,
+        otpCode,
+        expiryMinutes: env.OTP_EXPIRY_MINUTES,
+      });
+
+      logger.info(
+        {
+          event: "auth.otp.delivery.succeeded",
+          portal,
+          identifier: maskedIdentifier,
+          channel: deliveryResult.deliveryChannel,
+        },
+        "OTP delivery succeeded",
+      );
+    } catch (error) {
+      logger.warn(
+        {
+          event: "auth.otp.request.failed",
+          portal,
+          identifier: maskedIdentifier,
+          ip: auditMeta?.ip,
+          userAgent: auditMeta?.userAgent,
+        },
+        "OTP request failed while sending code",
+      );
+      await otpSessionRepository.deleteById(otpSession.id);
+      throw error;
+    }
   }
 
   logger.info(
@@ -614,7 +636,13 @@ async function verifyLoginOtp(
   );
 
   return buildAuthSession(
-    user as unknown as { id: string; name: string; email?: string; mobile?: string; role: UserRole },
+    user as unknown as {
+      id: string;
+      name: string;
+      email?: string;
+      mobile?: string;
+      role: UserRole;
+    },
   );
 }
 
@@ -625,22 +653,42 @@ export const authService = {
     signupByRole({ ...payload, role: "vendor" }),
   signupVenueOwner: (payload: { name: string; email: string; mobile: string; password: string }) =>
     signupByRole({ ...payload, role: "venue_owner" }),
-  loginCustomer: (payload: { identifier?: string; email?: string; mobile?: string; password: string }) =>
+  loginCustomer: (payload: {
+    identifier?: string;
+    email?: string;
+    mobile?: string;
+    password: string;
+  }) =>
     loginByRequiredPermission({
       ...payload,
       permission: PermissionKeys.WorkspaceCustomerAccess,
     }),
-  loginVendor: (payload: { identifier?: string; email?: string; mobile?: string; password: string }) =>
+  loginVendor: (payload: {
+    identifier?: string;
+    email?: string;
+    mobile?: string;
+    password: string;
+  }) =>
     loginByRequiredPermission({
       ...payload,
       permission: PermissionKeys.WorkspaceVendorAccess,
     }),
-  loginVenueOwner: (payload: { identifier?: string; email?: string; mobile?: string; password: string }) =>
+  loginVenueOwner: (payload: {
+    identifier?: string;
+    email?: string;
+    mobile?: string;
+    password: string;
+  }) =>
     loginByRequiredPermission({
       ...payload,
       permission: PermissionKeys.WorkspaceVenueOwnerAccess,
     }),
-  loginAdmin: (payload: { identifier?: string; email?: string; mobile?: string; password: string }) =>
+  loginAdmin: (payload: {
+    identifier?: string;
+    email?: string;
+    mobile?: string;
+    password: string;
+  }) =>
     loginByRequiredPermission({
       ...payload,
       permission: PermissionKeys.WorkspaceAdminAccess,
